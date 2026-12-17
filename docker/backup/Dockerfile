@@ -23,7 +23,7 @@ RUN apt-get update \
 WORKDIR /app
 COPY pyproject.toml README.md requirements.lock ./
 COPY src ./src
-RUN pip install --no-cache-dir pip==26.2.1 setuptools==84.0.0 wheel==0.48.0 \
+RUN pip install --no-cache-dir pip==26.2.1 setuptools==84.1.0 wheel==0.48.0 \
     && pip install --no-cache-dir -r requirements.lock \
     && pip install --no-cache-dir --no-deps --no-build-isolation . \
     && pip check
