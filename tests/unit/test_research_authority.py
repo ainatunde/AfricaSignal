@@ -1,3 +1,4 @@
+from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock
 
 import pytest
@@ -7,6 +8,7 @@ from africasignal.models import Setting
 from africasignal.research.policy import ResearchPolicy
 from africasignal.research.qualification import (
     RELEASE_GATES,
+    CanaryRun,
     Evaluation,
     accepted_promotion,
     accepted_release,
@@ -78,8 +80,18 @@ def test_canary_and_promotion_gates_are_separate():
         },
     )
     session = Mock()
-    session.get.return_value = row
+    run = CanaryRun(qualification_ref="release-1", started_at=datetime.now(UTC))
+    rows = {row.key: row}
+    session.get.side_effect = lambda _model, key: rows.get(key)
     assert accepted_release(session, "release-1")
-    assert not accepted_promotion(session, "release-1")
+    assert not accepted_promotion(session, "release-1", 1)
     row.value["gates"]["seven_day_canary"] = {"passed": True, "evidence": "canary:week-1"}
-    assert accepted_promotion(session, "release-1")
+    assert not accepted_promotion(session, "release-1", 1)
+    run.healthy_days = list(range(7))
+    run.accepted_at = run.started_at + timedelta(days=7)
+    run.accepted_by = "reviewer"
+    run.evidence = "canary:week-1"
+    run.verified_actions = [123]
+    rows["research.canary.1"] = Setting(key="research.canary.1", value=run.model_dump(mode="json"))
+    assert accepted_promotion(session, "release-1", 1)
+    assert not accepted_promotion(session, "release-1", 2)
