@@ -221,6 +221,26 @@ def test_guardian_queues_one_read_only_recovery_and_verifier_checks_the_outcome(
     assert recover_verification(session, now + timedelta(hours=1)) == []
 
 
+def test_verifier_records_unchanged_source_for_future_research(session, monkeypatch):
+    _, question, action = correction(session, datetime.now(UTC), 1)
+    action.after_version_id = action.before_version_id
+    monkeypatch.setattr(
+        "africasignal.research.corrections._public_origin", lambda _: "https://test"
+    )
+    monkeypatch.setattr(
+        "africasignal.research.corrections.observe", lambda *_: (True, {"facts_match": True})
+    )
+    context = JobContext(
+        session,
+        SimpleNamespace(payload={"question_id": question.id, "generation": question.generation}),
+        "test",
+    )
+    verify(context)
+    assert action.state == "verified"
+    assert action.reason == "public_facts_unchanged"
+    assert question.state == "unresolved"
+
+
 def test_promotion_requires_seven_days_current_release_and_verified_correction(
     session, monkeypatch
 ):
@@ -298,6 +318,12 @@ def test_promotion_requires_seven_days_current_release_and_verified_correction(
     with pytest.raises(ValueError, match="unresolved"):
         accept_canary(session, 2, "test:report", actor.email, last_day)
     action.state = "verified"
+    after_version_id = action.after_version_id
+    action.after_version_id = action.before_version_id
+    session.flush()
+    with pytest.raises(ValueError, match="no correction was verified"):
+        accept_canary(session, 2, "test:report", actor.email, last_day)
+    action.after_version_id = after_version_id
     session.flush()
 
     accepted = accept_canary(
