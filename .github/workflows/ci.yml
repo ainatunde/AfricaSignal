@@ -69,5 +69,5 @@ jobs:
       - run: pip-audit
       - name: Build production images
         run: |
-          docker build -t africasignal:ci .
+          docker build --build-arg "RELEASE_SHA=$GITHUB_SHA" -t africasignal:ci .
           docker build -f docker/backup/Dockerfile -t africasignal-backup:ci .

@@ -26,6 +26,8 @@ from africasignal.models import (
     SourcePermission,
 )
 
+RESEARCH_WEBSITE_ONLY = "research.no_external.version."
+
 PublicationChannel = Literal["website", "email", "social", "reply"]
 
 
@@ -238,6 +240,19 @@ def publication_eligibility_many(
                     document_rule_ids.append("evidence_retention_expired")
             document_rules[document.id] = document_rule_ids
 
+    website_only = (
+        set(
+            session.scalars(
+                select(Setting.key).where(
+                    Setting.key.in_(
+                        [f"{RESEARCH_WEBSITE_ONLY}{version_id}" for version_id in version_ids]
+                    )
+                )
+            )
+        )
+        if channel != "website"
+        else set()
+    )
     suspended = (channel != "website" or allow_draft) and session.scalar(
         select(Setting.value).where(Setting.key == "publication_suspended")
     ) is True
@@ -278,6 +293,8 @@ def publication_eligibility_many(
             and channel != "website"
         ):
             rules.append("assessment_expired")
+        if f"{RESEARCH_WEBSITE_ONLY}{version.id}" in website_only:
+            rules.append("research_website_only")
         if suspended:
             rules.append("publication_suspended")
 

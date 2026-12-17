@@ -29,6 +29,7 @@ class Settings(BaseSettings):
 
     env: Literal["development", "staging", "production"] = Field(default="development", alias="ENV")
 
+    release_sha: str = Field(default="", alias="AFRICASIGNAL_RELEASE_SHA")
     database_url: str = Field(default="", alias="DATABASE_URL")
 
     s3_endpoint_url: str = Field(default="", alias="S3_ENDPOINT_URL")

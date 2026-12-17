@@ -25,6 +25,7 @@ from africasignal.models import (
 )
 from africasignal.net.request_scope import ScopeRefused, request_scope
 from africasignal.operations.delivery_corrections import record_for_version
+from africasignal.publish.eligibility import RESEARCH_WEBSITE_ONLY
 from africasignal.publish.factfmt import fact_value_text
 from africasignal.publish.invalidation import plan_corrections
 from africasignal.publish.situations import assess_situation
@@ -52,13 +53,19 @@ def apply(ctx: JobContext) -> None:
     if decision is None or decision.verdict != "supported":
         transition(session, question, "escalated", "missing_validated_decision")
         return
-    if policy.mode != "canary" or not policy.application_enabled:
+    if policy.mode not in ("canary", "active") or not policy.application_enabled:
         transition(session, question, "unresolved", "application_disabled")
         return
-    from africasignal.research.qualification import accepted_release
+    from africasignal.research.qualification import accepted_release, release_matches
 
     if not accepted_release(session, policy.qualification_ref):
         transition(session, question, "escalated", "qualification_unavailable")
+        return
+    model = decision.provenance.get("model")
+    if not isinstance(model, str) or not release_matches(
+        session, policy.qualification_ref, model=model
+    ):
+        transition(session, question, "escalated", "decision_model_not_qualified")
         return
     doc = session.get(EvidenceDocument, decision.evidence_id)
     if doc is None or doc.content_sha256 != decision.provenance.get("content_sha256"):
@@ -123,7 +130,7 @@ def apply(ctx: JobContext) -> None:
         if outcome.outcome == "created" and outcome.version is not None:
             mark(
                 session,
-                f"research.no_external.version.{outcome.version.id}",
+                f"{RESEARCH_WEBSITE_ONLY}{outcome.version.id}",
                 {"question_id": question.id},
             )
             apply_policy(
@@ -214,7 +221,7 @@ def verify(ctx: JobContext) -> None:
     action = session.scalar(
         select(CorrectionAction).where(CorrectionAction.question_id == question.id)
     )
-    if action is None or action.state not in {"verifying", "queued"}:
+    if action is None or action.state != "verifying" or action.after_version_id is None:
         return
     now = datetime.now(UTC)
     raw = get_settings().guardian_public_base_url.strip() or settings_store.get(
@@ -245,4 +252,4 @@ def verify(ctx: JobContext) -> None:
         action.state, action.reason = "blocked", "public_verification_deadline"
         transition(session, question, "escalated", "public_verification_deadline")
     else:
-        transition(session, question, "verifying", "public_verification_pending")
+        transition(session, question, "verifying", "public_verification_pending", "verify_research")

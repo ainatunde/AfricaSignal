@@ -28,7 +28,7 @@ Use an isolated source registry with only sources whose staging collection is pe
 
 ## Deployment sequence
 
-1. Record the commit SHA and build the app and backup images from that checkout. Scan both images, retain their SBOMs, and record the registry-returned sha256 digests. Set AFRICASIGNAL_IMAGE and AFRICASIGNAL_BACKUP_IMAGE to those exact digest references.
+1. Record the commit SHA and build the app and backup images from that checkout. Pass the full SHA as the app image build argument `RELEASE_SHA`. Scan both images, retain their SBOMs, and record the registry-returned sha256 digests. Set AFRICASIGNAL_IMAGE and AFRICASIGNAL_BACKUP_IMAGE to those exact digest references.
 2. Put staging inputs in the deployment host's protected secret mechanism. Check the resolved Compose configuration without printing or saving secret values in a ticket or build log. Confirm the database and app bucket names are staging-specific and that the backup bucket differs from the app bucket.
 3. Run the migration service and wait for a successful exit. It applies migrations, seeds sources without approving them, and forces publication suspension on. Verify the setting in the staging database before starting the other services.
 4. Start web, worker, and scheduler. Confirm the web health check, login to the restricted staging console, check that source approvals remain explicit, and verify all three heartbeats from the independent monitor. A failed DB/scheduler cycle must fail the scheduler heartbeat.
@@ -38,6 +38,15 @@ Use an isolated source registry with only sources whose staging collection is pe
 8. Save dated browser and keyboard/screen-reader results, real model evaluation results, source-rights/coverage decisions, counsel/privacy sign-off, exact image digests, test logs, and recovery/on-call evidence in the acceptance record.
 
 Do not resume publication in staging as a substitute for editorial, source-rights, legal, or production approval. The staging check is complete only when an accountable reviewer has signed each applicable section in docs/production-acceptance-record.md. Do not call this production-ready while an unresolved High finding affects an enabled launch capability.
+
+## Seven-day autonomy canary
+
+1. Keep staging access restricted throughout. Give the worker an allowed HTTPS route through the staging proxy so Guardian can check the same rendered situation and history pages as reviewers. Use an isolated database, approved NBS/NERC sources, staging credentials, and only allowlisted test email recipients. Keep social accounts disabled for the website canary.
+2. With publication suspended, enable processing and run research in `shadow` mode with decisions enabled and application disabled. Review the recorded questions, evidence and abstentions. Complete the editorially labelled model evaluation and record each pre-canary gate at `POST /admin/api/research/qualification/{ref}`. Its evaluation must bind the exact running SHA, proposed canary policy revision, and approved source IDs.
+3. After the restricted ingress, backups and independent monitors pass their drills, resume publication only inside staging. Configure `mode=canary` with decisions and application enabled at `POST /admin/api/research/policy`. The server starts a new seven-day clock for that policy revision. Keep the image and policy fixed throughout the window.
+4. Check the run at `GET /admin/api/research` and inspect question/action lineage at `GET /admin/api/research/questions`. The clock requires a healthy Guardian sample in each 24-hour period, including recent successful situation and history probes. Exercise a real authoritative source revision and record the before/after versions and website checks. Run a worker interruption, lost verification, source permission, public mismatch, and outbound-boundary drill. Keep the external monitor and receipt evidence in the run report.
+5. After seven full days, record the reviewer and report reference at `POST /admin/api/research/canary/{revision}/accept` with JSON `{"evidence":"<report reference>"}`. Acceptance requires at least one independently verified correction during the window and blocks if any applied correction from the window is unresolved or blocked. An authorized operator may then move that unchanged policy to `active`, supplying the accepted `canary_revision`. Acceptance applies to that installation and image. Use the release record and a separate production approval for launch.
+6. Pause application and investigate any unauthorized send, wrong figure or scope, invalid evidence still visible, failed recovery, or broken independent monitoring. An interruption that invalidates the release or policy requires a new canary. Suspended publication, unqualified sources, and test fixtures cannot supply canary evidence.
 
 ## Acceptance record and stop conditions
 

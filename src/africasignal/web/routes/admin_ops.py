@@ -9,6 +9,7 @@ approval and are delivered by a worker. The NBS upload only stores a file and qu
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
@@ -43,7 +44,7 @@ from africasignal.research.policy import (
 from africasignal.research.policy import (
     configure as configure_research,
 )
-from africasignal.research.qualification import RELEASE_GATES, Evaluation
+from africasignal.research.qualification import RELEASE_GATES, Evaluation, accept_canary
 from africasignal.sources.permissions import current_permission
 from africasignal.storage import store_for_session
 from africasignal.web.deps import AdminOperator, DbSession
@@ -180,8 +181,6 @@ async def research_policy_save(
 async def research_qualification_record(
     ref: str, request: Request, auth: AdminOperator, db: DbSession
 ) -> JSONResponse | dict[str, object]:
-    import re
-
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", ref):
         return JSONResponse({"error": "invalid qualification reference"}, status_code=422)
     try:
@@ -190,8 +189,8 @@ async def research_qualification_record(
             raise ValueError("qualification must be a JSON object")
         evaluation = Evaluation.model_validate(payload.get("evaluation"))
         gates = payload.get("gates")
-        if not isinstance(gates, dict) or set(gates) != set(RELEASE_GATES) | {"seven_day_canary"}:
-            raise ValueError("every release and promotion gate must be recorded")
+        if not isinstance(gates, dict) or set(gates) != set(RELEASE_GATES):
+            raise ValueError("every pre-canary release gate must be recorded")
         if any(
             not isinstance(gate, dict)
             or set(gate) != {"passed", "evidence"}
@@ -228,6 +227,32 @@ async def research_qualification_record(
         db.rollback()
         return JSONResponse({"error": str(exc)}, status_code=422)
     return {"ref": ref, "score": evaluation.score()}
+
+
+@router.post("/api/research/canary/{revision}/accept", response_model=None)
+async def research_canary_accept(
+    revision: int, request: Request, auth: AdminOperator, db: DbSession
+) -> JSONResponse | dict[str, Any]:
+    try:
+        payload = await request.json()
+        evidence = payload.get("evidence") if isinstance(payload, dict) else None
+        if not isinstance(evidence, str) or not re.fullmatch(r"[A-Za-z0-9._:/-]{1,256}", evidence):
+            raise ValueError("an evidence reference is required for the reviewed canary report")
+        reviewer = str(getattr(auth.operator, "email", "") or auth.operator.id)
+        result = accept_canary(db, revision, evidence, reviewer, datetime.now(UTC))
+        value = result.model_dump(mode="json")
+        audit.record(
+            db,
+            auth.operator,
+            "research.canary_accepted",
+            "setting",
+            None,
+            after={"policy_revision": revision, **value},
+        )
+    except (ValueError, TypeError) as exc:
+        db.rollback()
+        return JSONResponse({"error": str(exc)}, status_code=409)
+    return value
 
 
 NOTICES = {

@@ -4,14 +4,26 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import inspect, select
+from sqlalchemy import String, cast, inspect, literal, select
 from sqlalchemy.orm import Session
 
-from africasignal import backup_alerts
+from africasignal import audit, backup_alerts
 from africasignal.backup_alerts import Finding
+from africasignal.guardian.public_pages import CHECK_CODE as PUBLIC_CHECK
+from africasignal.jobs import queue
 from africasignal.jobs.handlers import get_handler
-from africasignal.models import CorrectionAction, ResearchQuestion, Setting, Source
+from africasignal.models import (
+    CorrectionAction,
+    GuardianCheckRun,
+    Job,
+    ResearchQuestion,
+    Setting,
+    Source,
+)
+from africasignal.models.runtime import JobDeduplication
+from africasignal.publish.suspension import publication_suspended
 from africasignal.research.policy import JOB_KINDS, read_policy, readiness
+from africasignal.research.qualification import canary_run, observe_canary
 from africasignal.sources.permissions import current_permission
 
 CHECKS = {
@@ -153,13 +165,104 @@ def _debounced(session: Session, now: datetime, findings: list[Finding]) -> list
     return result
 
 
+def recover_verification(session: Session, now: datetime) -> list[int]:
+    """Queue one read-only recovery job for a lost verification, never reapply a write."""
+    active_job = (
+        select(Job.id)
+        .where(
+            Job.kind == "verify_research",
+            Job.status.in_(("queued", "running")),
+            Job.payload["question_id"].as_integer() == ResearchQuestion.id,
+            Job.payload["generation"].as_string() == ResearchQuestion.generation,
+        )
+        .exists()
+    )
+    repair_key = "guardian:correction-verification:"
+    attempted = (
+        select(JobDeduplication.dedupe_key)
+        .where(
+            JobDeduplication.dedupe_key == literal(repair_key) + cast(CorrectionAction.id, String)
+        )
+        .exists()
+    )
+    rows = session.execute(
+        select(ResearchQuestion.id, ResearchQuestion.generation, CorrectionAction.id)
+        .join(CorrectionAction, CorrectionAction.question_id == ResearchQuestion.id)
+        .where(
+            CorrectionAction.state == "verifying",
+            CorrectionAction.after_version_id.is_not(None),
+            ResearchQuestion.state == "verifying",
+            ResearchQuestion.next_due_at <= now,
+            ResearchQuestion.updated_at <= now - timedelta(minutes=15),
+            ~active_job,
+            ~attempted,
+        )
+        .order_by(ResearchQuestion.updated_at, ResearchQuestion.id)
+        .limit(20)
+    )
+    recovered = []
+    for question_id, generation, action_id in rows:
+        job_id = queue.enqueue(
+            session,
+            "verify_research",
+            {"question_id": question_id, "generation": generation},
+            dedupe_key=f"{repair_key}{action_id}",
+            run_at=now,
+            max_attempts=2,
+        )
+        if job_id is not None:
+            recovered.append(job_id)
+            audit.record_system(
+                session,
+                "research.verification_requeued",
+                "correction_action",
+                action_id,
+                after={"question_id": question_id, "job_id": job_id},
+            )
+    return recovered
+
+
+def _recent_visitor_pass(session: Session, now: datetime) -> bool:
+    rows = session.execute(
+        select(GuardianCheckRun.subject_key, GuardianCheckRun.status)
+        .where(
+            GuardianCheckRun.check_code == PUBLIC_CHECK,
+            GuardianCheckRun.subject_key.in_(("situation", "history")),
+            GuardianCheckRun.checked_at.between(now - timedelta(minutes=10), now),
+        )
+        .distinct(GuardianCheckRun.subject_key)
+        .order_by(
+            GuardianCheckRun.subject_key,
+            GuardianCheckRun.checked_at.desc(),
+            GuardianCheckRun.id.desc(),
+        )
+    ).all()
+    return len(rows) == 2 and all(status == "pass" for _, status in rows)
+
+
 def check(session: Session, now: datetime | None = None) -> None:
     now = now or datetime.now(UTC)
     findings = evaluate(session, now)
+    if any(f.code == "correction_verification" for f in findings):
+        recover_verification(session, now)
+    if (
+        not findings
+        and readiness(session, now) == ("ready", "canary")
+        and not publication_suspended(session)
+        and _recent_visitor_pass(session, now)
+    ):
+        observe_canary(session, read_policy(session).revision, now)
     backup_alerts.apply(session, now, tuple(CHECKS), _debounced(session, now, findings))
 
 
 def status(session: Session) -> dict[str, object]:
     state, reason = readiness(session)
     policy = read_policy(session)
-    return {"state": state, "reason": reason, "policy": policy.model_dump(), "checks": CHECKS}
+    canary = canary_run(session, policy.canary_revision or policy.revision)
+    return {
+        "state": state,
+        "reason": reason,
+        "policy": policy.model_dump(),
+        "checks": CHECKS,
+        "canary": canary.model_dump(mode="json") if canary else None,
+    }
