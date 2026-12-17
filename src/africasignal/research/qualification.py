@@ -206,7 +206,13 @@ def accept_canary(
         raise ValueError("Guardian healthy observations are missing from the seven-day window")
 
     actions = session.execute(
-        select(CorrectionAction.id, CorrectionAction.state, CorrectionAction.checked_at)
+        select(
+            CorrectionAction.id,
+            CorrectionAction.state,
+            CorrectionAction.checked_at,
+            CorrectionAction.before_version_id,
+            CorrectionAction.after_version_id,
+        )
         .join(ResearchQuestion, ResearchQuestion.id == CorrectionAction.question_id)
         .where(
             ResearchQuestion.policy_revision == revision,
@@ -215,12 +221,15 @@ def accept_canary(
         )
         .order_by(CorrectionAction.id)
     ).all()
-    if any(state != "verified" for _, state, _ in actions):
+    if any(state != "verified" for _, state, _, _, _ in actions):
         raise ValueError("the canary has unresolved or blocked correction actions")
     verified = [
         action_id
-        for action_id, _, checked_at in actions
-        if checked_at is not None and run.started_at <= checked_at < run.started_at + CANARY_LENGTH
+        for action_id, _, checked_at, before_id, after_id in actions
+        if after_id is not None
+        and before_id != after_id
+        and checked_at is not None
+        and run.started_at <= checked_at < run.started_at + CANARY_LENGTH
     ]
     if not verified:
         raise ValueError("no correction was verified against the live pages during the canary")

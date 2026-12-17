@@ -139,6 +139,16 @@ def apply(ctx: JobContext) -> None:
         situation = session.get(Situation, question.situation_id)
         assert situation is not None
         if situation.current_version_id == question.version_id:
+            if (
+                outcome.outcome == "unchanged"
+                and outcome.version is not None
+                and outcome.version.id == question.version_id
+                and not (result.measurements or result.claims or result.superseded)
+            ):
+                action.after_version_id = question.version_id
+                action.state, action.reason = "verifying", "awaiting_unchanged_observation"
+                transition(session, question, "verifying", action.reason, "verify_research")
+                return
             action.state, action.reason = "blocked", "no_eligible_replacement"
             transition(session, question, "unresolved", "no_eligible_replacement")
             return
@@ -246,8 +256,13 @@ def verify(ctx: JobContext) -> None:
     )
     action.checked_at = now
     if passed:
-        action.state, action.reason = "verified", "public_facts_and_history_match"
-        transition(session, question, "resolved", "public_correction_verified")
+        action.state = "verified"
+        if action.before_version_id == action.after_version_id:
+            action.reason = "public_facts_unchanged"
+            transition(session, question, "unresolved", action.reason)
+        else:
+            action.reason = "public_facts_and_history_match"
+            transition(session, question, "resolved", "public_correction_verified")
     elif now >= question.deadline_at:
         action.state, action.reason = "blocked", "public_verification_deadline"
         transition(session, question, "escalated", "public_verification_deadline")

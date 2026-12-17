@@ -33,6 +33,7 @@ RETRYABLE_REASONS = {
     "insufficient",
     "out_of_scope",
     "source_changed_after_decision",
+    "public_facts_unchanged",
     "evidence_changed_during_judgment",
 }
 
