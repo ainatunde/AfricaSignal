@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import case, or_, select
+from sqlalchemy import String, case, cast, literal, or_, select
 from sqlalchemy.orm import Session
 
 from africasignal.models import (
@@ -26,8 +26,10 @@ from africasignal.models import (
     Follow,
     Place,
     Preference,
+    Setting,
     Situation,
 )
+from africasignal.publish.eligibility import RESEARCH_WEBSITE_ONLY
 from africasignal.publish.notify import item_snapshot
 from africasignal.publish.outbox import enqueue_email
 from africasignal.publish.suspension import publication_suspended
@@ -63,6 +65,11 @@ def _recent_current(now: datetime) -> Any:
         .join(AssessmentVersion, AssessmentVersion.id == Situation.current_version_id)
         .where(
             AssessmentVersion.status == "published",
+            ~select(Setting.key)
+            .where(
+                Setting.key == literal(RESEARCH_WEBSITE_ONLY) + cast(AssessmentVersion.id, String)
+            )
+            .exists(),
             or_(AssessmentVersion.valid_until.is_(None), AssessmentVersion.valid_until > now),
             AssessmentVersion.published_at >= now - WINDOW,
             AssessmentVersion.published_at <= now,

@@ -141,7 +141,7 @@ feedparser-sgmllib==2.1.0
     # via
     #   -c requirements.lock
     #   feedparser
-filelock==4.0.8
+filelock==4.3.0
     # via cachecontrol
 flask==3.1.3
     # via
@@ -153,7 +153,7 @@ geoalchemy2==0.20.0
     # via
     #   -c requirements.lock
     #   africasignal (pyproject.toml)
-graphql-core==3.3.0
+graphql-core==3.3.1
     # via moto
 greenlet==3.5.6
     # via
@@ -215,7 +215,7 @@ jmespath==1.1.0
     #   -c requirements.lock
     #   boto3
     #   botocore
-joserfc==1.7.5
+joserfc==1.7.6
     # via moto
 jsonpatch==1.33
     # via cfn-lint
@@ -250,7 +250,7 @@ lxml==6.1.3
     #   justext
     #   lxml-html-clean
     #   trafilatura
-lxml-html-clean==0.4.5
+lxml-html-clean==0.4.7
     # via
     #   -c requirements.lock
     #   lxml
@@ -289,7 +289,7 @@ openpyxl==3.1.5
     # via
     #   -c requirements.lock
     #   africasignal (pyproject.toml)
-opentelemetry-api==1.45.1
+opentelemetry-api==1.45.2
     # via
     #   -c requirements.lock
     #   fastapi

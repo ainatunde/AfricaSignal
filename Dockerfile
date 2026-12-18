@@ -1,6 +1,8 @@
 FROM python:3.12-slim@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f
 
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ARG RELEASE_SHA=""
+LABEL org.opencontainers.image.revision="${RELEASE_SHA}"
+ENV AFRICASIGNAL_RELEASE_SHA="${RELEASE_SHA}" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 # Fail closed: without ENV=development the app will not start unless DATABASE_URL and SECRET_KEY are
 # set, so a forgotten variable cannot leave the well-known development secret in use.
 ENV ENV=production
@@ -14,7 +16,7 @@ RUN apt-get update \
 
 COPY pyproject.toml README.md requirements.lock ./
 COPY src ./src
-RUN pip install --no-cache-dir pip==26.2.1 setuptools==84.0.0 wheel==0.48.0 \
+RUN pip install --no-cache-dir pip==26.2.1 setuptools==84.1.0 wheel==0.48.0 \
     && pip install --no-cache-dir -r requirements.lock \
     && pip install --no-cache-dir --no-deps --no-build-isolation . \
     && pip check

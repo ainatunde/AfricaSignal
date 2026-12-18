@@ -33,6 +33,7 @@ RETRYABLE_REASONS = {
     "insufficient",
     "out_of_scope",
     "source_changed_after_decision",
+    "public_facts_unchanged",
     "evidence_changed_during_judgment",
 }
 
@@ -168,7 +169,7 @@ def create_question(
             ResearchQuestion.situation_id == situation.id,
             ResearchQuestion.kind == kind,
             ResearchQuestion.id != question.id,
-            ResearchQuestion.state.not_in(TERMINAL),
+            ResearchQuestion.state.not_in((*TERMINAL, "applying", "verifying")),
         )
     )
     for old in obsolete:
@@ -204,7 +205,10 @@ def plan(session: Session, now: datetime | None = None) -> int:
     due = list(
         session.scalars(
             select(ResearchQuestion)
-            .where(ResearchQuestion.state.not_in(TERMINAL), ResearchQuestion.next_due_at <= now)
+            .where(
+                ResearchQuestion.state.not_in((*TERMINAL, "verifying")),
+                ResearchQuestion.next_due_at <= now,
+            )
             .order_by(ResearchQuestion.updated_at, ResearchQuestion.id)
             .limit(100)
             .with_for_update()
@@ -248,8 +252,6 @@ def plan(session: Session, now: datetime | None = None) -> int:
             enqueue_step(session, question, "judge_research", now)
         elif question.state == "validated":
             enqueue_step(session, question, "apply_research", now)
-        elif question.state in {"applying", "verifying"}:
-            enqueue_step(session, question, "verify_research", now)
         elif question.updated_at < now - timedelta(minutes=15):
             # Never restart an uncertain model/processing attempt automatically.
             question.state, question.reason = "escalated", "attempt_progress_unknown"

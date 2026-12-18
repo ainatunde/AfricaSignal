@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from africasignal.models import Setting
+from africasignal.config import get_settings
+from africasignal.models import CorrectionAction, ResearchQuestion, Setting
 
 RELEASE_GATES = (
     "postgres_concurrency",
@@ -22,7 +25,8 @@ RELEASE_GATES = (
     "rollback_drill",
     "editorial_assessment",
 )
-PROMOTION_GATES = (*RELEASE_GATES, "seven_day_canary")
+CANARY_LENGTH = timedelta(days=7)
+CANARY_KEY = "research.canary."
 
 
 class Observation(BaseModel):
@@ -116,16 +120,137 @@ def accepted_release(session: Session, ref: str) -> bool:
     )
 
 
-def accepted_promotion(session: Session, ref: str) -> bool:
+def release_matches(session: Session, ref: str, *, model: str | None = None) -> bool:
     row = session.get(Setting, f"research.qualification.{ref}")
-    if row is None or not isinstance(row.value, dict) or not accepted_release(session, ref):
+    if row is None or not isinstance(row.value, dict):
         return False
-    gates = row.value.get("gates", {})
+    evaluation = row.value.get("evaluation")
+    sha = get_settings().release_sha
     return (
-        isinstance(gates, dict)
-        and isinstance(gates.get("seven_day_canary"), dict)
-        and (
-            gates["seven_day_canary"].get("passed") is True
-            and bool(gates["seven_day_canary"].get("evidence"))
+        bool(sha)
+        and isinstance(evaluation, dict)
+        and evaluation.get("source_sha") == sha
+        and (model is None or evaluation.get("model") == model)
+    )
+
+
+class CanaryRun(BaseModel):
+    qualification_ref: str
+    started_at: datetime
+    healthy_days: list[int] = Field(default_factory=list)
+    accepted_at: datetime | None = None
+    accepted_by: str | None = None
+    evidence: str | None = None
+    verified_actions: list[int] = Field(default_factory=list)
+
+
+def canary_run(session: Session, revision: int) -> CanaryRun | None:
+    row = session.get(Setting, f"{CANARY_KEY}{revision}")
+    if row is None:
+        return None
+    try:
+        return CanaryRun.model_validate(row.value)
+    except ValueError:
+        return None
+
+
+def save_canary(session: Session, revision: int, run: CanaryRun) -> None:
+    session.merge(Setting(key=f"{CANARY_KEY}{revision}", value=run.model_dump(mode="json")))
+
+
+def start_canary(session: Session, revision: int, ref: str) -> None:
+    save_canary(session, revision, CanaryRun(qualification_ref=ref, started_at=datetime.now(UTC)))
+
+
+def observe_canary(session: Session, revision: int, now: datetime) -> None:
+    # Serialize the observation with acceptance and the policy switch. Logs and independent
+    # monitor reports still need separate operator review.
+    from africasignal.research.policy import lock_policy, read_policy
+
+    lock_policy(session)
+    current = read_policy(session)
+    if current.revision != revision or current.mode != "canary" or not current.application_enabled:
+        return
+    run = canary_run(session, revision)
+    if run is None or run.accepted_at is not None:
+        return
+    day = (now - run.started_at).days
+    if 0 <= day < CANARY_LENGTH.days and day not in run.healthy_days:
+        run.healthy_days.append(day)
+        save_canary(session, revision, run)
+
+
+def accept_canary(
+    session: Session, revision: int, evidence: str, reviewer: str, now: datetime
+) -> CanaryRun:
+    from africasignal.research.policy import lock_policy, read_policy
+
+    lock_policy(session)
+    current = read_policy(session)
+    run = canary_run(session, revision)
+    if (
+        current.revision != revision
+        or current.mode != "canary"
+        or not current.application_enabled
+        or run is None
+        or run.qualification_ref != current.qualification_ref
+        or not accepted_release(session, run.qualification_ref)
+        or not release_matches(session, run.qualification_ref)
+    ):
+        raise ValueError("no current qualified application canary for this revision")
+    if run.accepted_at is not None:
+        raise ValueError("canary acceptance is immutable")
+    if now - run.started_at < CANARY_LENGTH:
+        raise ValueError("the seven-day canary observation window is still open")
+    if set(run.healthy_days) != set(range(CANARY_LENGTH.days)):
+        raise ValueError("Guardian healthy observations are missing from the seven-day window")
+
+    actions = session.execute(
+        select(
+            CorrectionAction.id,
+            CorrectionAction.state,
+            CorrectionAction.checked_at,
+            CorrectionAction.before_version_id,
+            CorrectionAction.after_version_id,
         )
+        .join(ResearchQuestion, ResearchQuestion.id == CorrectionAction.question_id)
+        .where(
+            ResearchQuestion.policy_revision == revision,
+            CorrectionAction.created_at >= run.started_at,
+            CorrectionAction.created_at < run.started_at + CANARY_LENGTH,
+        )
+        .order_by(CorrectionAction.id)
+    ).all()
+    if any(state != "verified" for _, state, _, _, _ in actions):
+        raise ValueError("the canary has unresolved or blocked correction actions")
+    verified = [
+        action_id
+        for action_id, _, checked_at, before_id, after_id in actions
+        if after_id is not None
+        and before_id != after_id
+        and checked_at is not None
+        and run.started_at <= checked_at < run.started_at + CANARY_LENGTH
+    ]
+    if not verified:
+        raise ValueError("no correction was verified against the live pages during the canary")
+    run.accepted_at = now
+    run.accepted_by = reviewer
+    run.evidence = evidence
+    run.verified_actions = verified
+    save_canary(session, revision, run)
+    return run
+
+
+def accepted_promotion(session: Session, ref: str, canary_revision: int) -> bool:
+    run = canary_run(session, canary_revision)
+    return bool(
+        run is not None
+        and run.qualification_ref == ref
+        and run.accepted_at is not None
+        and run.accepted_at - run.started_at >= CANARY_LENGTH
+        and set(run.healthy_days) == set(range(CANARY_LENGTH.days))
+        and run.evidence
+        and run.accepted_by
+        and run.verified_actions
+        and accepted_release(session, ref)
     )

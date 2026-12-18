@@ -14,6 +14,7 @@ from africasignal.jobs.handlers.weekly_digest import weekly_digest as handler
 from africasignal.models import AppUser, Outbox, Place, Setting
 from africasignal.publish.accounts import set_digest_opt_in, set_preferences, unsubscribe
 from africasignal.publish.digest import build_digest, iso_week, run_weekly_digest
+from africasignal.publish.eligibility import RESEARCH_WEBSITE_ONLY, publication_eligibility
 from africasignal.publish.email import FakeProvider
 from africasignal.publish.email_render import unsubscribe_url
 from africasignal.publish.outbox import dispatch_pending
@@ -92,6 +93,30 @@ def test_a_followed_situation_is_not_repeated_in_the_top_list(
     follow(session, user, situation)
     content = build_digest(session, user.id, NOW)
     assert [i["slug"] for i in content.followed] == ["both"] and content.top == []
+
+
+def test_research_correction_website_only_at_digest_selection_and_dispatch(
+    session: Session, places: dict[str, Place]
+) -> None:
+    user = add_user(session, "canary@example.com", digest=True)
+    set_preferences(session, user.id, [places["lagos"].id], [])
+    canary = add_situation(session, "canary-item", places["lagos"])
+    follow(session, user, canary)
+    version = add_version(session, canary, severity="high")
+    attach_permissioned_evidence(session, version)
+    assert run_weekly_digest(session, NOW).queued == 1
+    session.add(Setting(key=f"{RESEARCH_WEBSITE_ONLY}{version.id}", value={"question_id": 1}))
+    session.flush()
+
+    assert publication_eligibility(session, version, channel="website", now=NOW).eligible
+    for channel in ("email", "social", "reply"):
+        result = publication_eligibility(session, version, channel=channel, now=NOW)
+        assert not result.eligible
+        assert "research_website_only" in result.rule_ids
+    assert build_digest(session, user.id, NOW).empty
+    provider = FakeProvider()
+    dispatch_pending(session, provider, NOW)
+    assert not provider.sent
 
 
 def test_topics_preference_filters_the_top_list(session: Session, places: dict[str, Place]) -> None:

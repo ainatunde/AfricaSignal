@@ -51,7 +51,7 @@ jobs:
           python -c "import pathlib, zipfile; z=zipfile.ZipFile('/tmp/rclone.zip'); n=next(x for x in z.namelist() if x.endswith('/rclone')); pathlib.Path('/tmp/rclone').write_bytes(z.read(n))"
           sudo install -m 0755 /tmp/rclone /usr/local/bin/rclone
           rm /tmp/rclone /tmp/rclone.zip
-      - run: pip install pip==26.2.1 setuptools==84.0.0 wheel==0.48.0
+      - run: pip install pip==26.2.1 setuptools==84.1.0 wheel==0.48.0
       - run: pip install -r requirements-dev.lock && pip install --no-deps --no-build-isolation -e ".[dev]"
       - name: Verify required operations prerequisites
         run: python scripts/check-test-prerequisites.py
@@ -69,5 +69,5 @@ jobs:
       - run: pip-audit
       - name: Build production images
         run: |
-          docker build -t africasignal:ci .
+          docker build --build-arg "RELEASE_SHA=$GITHUB_SHA" -t africasignal:ci .
           docker build -f docker/backup/Dockerfile -t africasignal-backup:ci .
