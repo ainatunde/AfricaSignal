@@ -3,8 +3,8 @@
 {% block content %}
 <p><a href="/admin/sources">&larr; All sources</a></p>
 <h1>{{ source.name }}</h1>
-<p class="muted">{{ source.slug }} · {{ source.kind }} · adapter {{ source.adapter }}
-{% if source.home_url %} · <a href="{{ source.home_url }}" rel="noopener noreferrer">home page</a>{% endif %}</p>
+<p class="muted">{{ source.slug }} Â· {{ source.kind }} Â· adapter {{ source.adapter }}
+{% if source.home_url %} Â· <a href="{{ source.home_url }}" rel="noopener noreferrer">home page</a>{% endif %}</p>
 <p>
   Permission: <strong class="{{ 'ok' if state.can_fetch else 'bad' }}">{{ state.label }}</strong>.
   Active: <strong>{{ 'yes' if source.active else 'paused' }}</strong>.
@@ -14,6 +14,8 @@
 
 {% if source.active %}
 <form method="post" action="/admin/sources/{{ source.id }}/pause"><button type="submit">Pause this source</button></form>
+{% elif source.adapter == 'merchant_price' %}
+<p class="muted">Merchant price acquisition is disabled during foundation qualification.</p>
 {% elif is_admin %}
 <form method="post" action="/admin/sources/{{ source.id }}/resume"><button type="submit">Resume this source</button></form>
 {% else %}
@@ -72,7 +74,7 @@
     <td>{{ 'yes' if p.may_republish_numbers else 'no' }}</td>
     <td>{{ 'yes' if p.link_required else 'no' }}</td>
     <td>{{ (p.retention_days ~ ' days') if p.retention_days is not none else 'keep' }}</td>
-    <td>{{ p.rights_basis or '—' }}
+    <td>{{ p.rights_basis or 'â€”' }}
       {% if p.terms_url %}<br><a href="{{ p.terms_url }}" rel="noopener noreferrer">terms</a>{% endif %}
       {% if p.terms_checked_at %}<br><span class="muted">terms checked {{ p.terms_checked_at|when }}</span>{% endif %}</td>
   </tr>

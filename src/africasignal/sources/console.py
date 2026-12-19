@@ -102,7 +102,10 @@ def _queue_first_fetch(
     permission that allows collecting reaches this, and only for an active source; the fetch job
     checks the permission again. The key is per permission version, so an approval is never
     swallowed by an earlier scheduled slot. GDELT has its own 15-minute poll."""
-    if not (permission.may_collect and source.active) or source.adapter == "gdelt":
+    if not (permission.may_collect and source.active) or source.adapter in {
+        "gdelt",
+        "merchant_price",
+    }:
         return
     queue.enqueue(
         session,
@@ -231,6 +234,8 @@ def publish_permission_version(
 def set_source_active(session: Session, operator: Operator, source_id: int, active: bool) -> Source:
     """Pause (``active`` false) or resume a source. A no-op change writes no audit row."""
     source = _lock_source(session, source_id)
+    if active and source.adapter == "merchant_price":
+        raise ConsoleError("merchant price acquisition is not enabled in this phase")
     if source.active == active:
         raise ConsoleError("the source is already " + ("active" if active else "paused"))
     source.active = active

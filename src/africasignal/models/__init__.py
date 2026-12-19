@@ -11,6 +11,14 @@ from africasignal.models.claims import Claim
 from africasignal.models.evidence import EvidenceDocument, GdeltDiscovery, ReportingOrigin
 from africasignal.models.llm_cache import LlmResponseCache
 from africasignal.models.measurements import Measurement, MeasurementReview, Series
+from africasignal.models.merchant_prices import (
+    Merchant,
+    MerchantBranch,
+    OfferListing,
+    OfferObservation,
+    PriceSourceQualification,
+    ProductVariant,
+)
 from africasignal.models.ops import (
     AgentReachCandidate,
     AgentReachTask,
@@ -73,6 +81,12 @@ from africasignal.models.users import (
 )
 
 __all__ = [
+    "Merchant",
+    "MerchantBranch",
+    "OfferListing",
+    "OfferObservation",
+    "PriceSourceQualification",
+    "ProductVariant",
     "CorrectionAction",
     "ResearchAttempt",
     "ResearchDecision",

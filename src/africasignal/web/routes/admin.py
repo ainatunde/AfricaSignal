@@ -52,7 +52,7 @@ def _when(value: datetime | None) -> str:
 templates.env.filters["when"] = _when
 
 NOTICES = {
-    "approved": "Permission approved. The source can now be fetched.",
+    "approved": "Permission approved.",
     "new_version": "New permission version published and approved.",
     "paused": "Source paused.",
     "resumed": "Source resumed.",
@@ -664,4 +664,69 @@ def publication_switch(action: str, auth: AdminOperator, db: DbSession) -> Respo
     )
     return _redirect(
         f"/admin/publication?notice={'suspended' if suspend else 'resumed_publication'}", auth
+    )
+
+
+@router.get("/merchant-prices", response_class=Response)
+def merchant_prices(request: Request, auth: AdminOperator, db: DbSession) -> Response:
+    """Inspect the private merchant-price foundation and evidence coverage."""
+    from sqlalchemy import func
+
+    from africasignal.merchant_prices.service import current_preview
+    from africasignal.models import (
+        Merchant,
+        MerchantBranch,
+        OfferListing,
+        OfferObservation,
+        Place,
+        PriceSourceQualification,
+        ProductVariant,
+    )
+
+    now = datetime.now(UTC)
+    counts = {
+        label: db.scalar(select(func.count()).select_from(model))
+        for label, model in (
+            ("Merchants", Merchant),
+            ("Branches", MerchantBranch),
+            ("Product variants", ProductVariant),
+            ("Reviewed listings", OfferListing),
+            ("Observations", OfferObservation),
+            ("Qualifications (all versions)", PriceSourceQualification),
+        )
+    }
+    observations = current_preview(db, now)
+    catalogue = {
+        listing.id: (listing, merchant, variant, branch, place)
+        for listing, merchant, variant, branch, place in db.execute(
+            select(OfferListing, Merchant, ProductVariant, MerchantBranch, Place)
+            .join(Merchant, Merchant.id == OfferListing.merchant_id)
+            .join(ProductVariant, ProductVariant.id == OfferListing.variant_id)
+            .outerjoin(MerchantBranch, MerchantBranch.id == OfferListing.branch_id)
+            .join(
+                Place,
+                Place.id == func.coalesce(MerchantBranch.place_id, OfferListing.service_place_id),
+            )
+            .where(OfferListing.id.in_([observation.listing_id for observation in observations]))
+        )
+    }
+    rows = [
+        (observation, *catalogue[observation.listing_id])
+        for observation in observations
+        if observation.listing_id in catalogue
+    ]
+    qualifications = db.execute(
+        select(PriceSourceQualification, SourcePermission, Source)
+        .join(SourcePermission, SourcePermission.id == PriceSourceQualification.permission_id)
+        .join(Source, Source.id == SourcePermission.source_id)
+        .order_by(PriceSourceQualification.qualified_at.desc())
+        .limit(100)
+    ).all()
+    return _page(
+        request,
+        "admin/merchant_prices.html",
+        auth,
+        counts=counts,
+        rows=rows,
+        qualifications=qualifications,
     )

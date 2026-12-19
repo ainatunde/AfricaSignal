@@ -59,7 +59,8 @@ def tick(session: Session, now: datetime | None = None) -> dict[str, int]:
     due = session.execute(
         text(
             "SELECT id, schedule_minutes, next_due_at FROM source "
-            "WHERE active AND adapter <> 'gdelt' AND next_due_at <= :now "  # gdelt: gdelt_poll job
+            "WHERE active AND adapter NOT IN ('gdelt', 'merchant_price') "
+            "AND next_due_at <= :now "
             "ORDER BY next_due_at FOR UPDATE"
         ),
         {"now": now},
