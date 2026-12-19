@@ -587,3 +587,32 @@ def test_create_operator_cli_prints_a_working_totp_secret(
     assert admin_cli.main(["enable-operator", "--email", "new@example.org"]) == 0
     assert operator.disabled_at is None
     assert admin_cli.main(["disable-operator", "--email", "ghost@example.org"]) == 1
+
+
+def test_private_merchant_price_preview(client: TestClient, session: Session) -> None:
+    assert client.get("/admin/merchant-prices").status_code == 303
+    signed_in(client, make_operator(session, role="admin"))
+    response = client.get("/admin/merchant-prices")
+    assert response.status_code == 200
+    assert "No current qualified observations." in response.text
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_merchant_price_source_console_disables_resume(
+    client: TestClient, session: Session
+) -> None:
+    source = Source(
+        slug="merchant-fixture",
+        name="Merchant fixture",
+        kind="company",
+        adapter="merchant_price",
+        active=False,
+        schedule_minutes=60,
+    )
+    session.add(source)
+    session.flush()
+    signed_in(client, make_operator(session, role="admin"))
+    response = client.get(f"/admin/sources/{source.id}")
+    assert response.status_code == 200
+    assert "Merchant price acquisition is disabled" in response.text
+    assert "Resume this source" not in response.text

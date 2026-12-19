@@ -71,3 +71,37 @@ def test_downgrading_past_0030_refuses_while_system_audit_rows_exist(engine: Eng
             conn.execute(text("DELETE FROM audit_log WHERE operator_id IS NULL"))
     command.downgrade(cfg, "0020")
     command.upgrade(cfg, "head")
+
+
+def test_merchant_migration_preserves_existing_source(engine: Engine) -> None:
+    cfg = alembic_config()
+    command.downgrade(cfg, "0073")
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO source (slug, name, kind, adapter, schedule_minutes) "
+                "VALUES ('existing-test', 'Existing', 'official_statistics', 'nbs', 60)"
+            )
+        )
+    try:
+        command.upgrade(cfg, "0074")
+        with engine.connect() as conn:
+            assert (
+                conn.execute(
+                    text("SELECT adapter::text FROM source WHERE slug = 'existing-test'")
+                ).scalar_one()
+                == "nbs"
+            )
+            assert conn.execute(text("SELECT count(*) FROM offer_observation")).scalar_one() == 0
+        command.downgrade(cfg, "0073")
+        with engine.connect() as conn:
+            assert (
+                conn.execute(
+                    text("SELECT adapter::text FROM source WHERE slug = 'existing-test'")
+                ).scalar_one()
+                == "nbs"
+            )
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM source WHERE slug = 'existing-test'"))
+        command.upgrade(cfg, "head")
