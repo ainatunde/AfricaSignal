@@ -8,6 +8,7 @@ from sqlalchemy import (
     ARRAY,
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Integer,
@@ -28,12 +29,19 @@ source_kind = pg_enum(
     "news_outlet",
     "aggregator",
 )
-source_adapter = pg_enum("source_adapter", "nbs", "nerc", "price_announcement", "rss", "gdelt")
+source_adapter = pg_enum(
+    "source_adapter", "nbs", "nerc", "price_announcement", "rss", "gdelt", "merchant_price"
+)
 source_health = pg_enum("source_health", "healthy", "degraded", "failing")
 
 
 class Source(CreatedMixin, Base):
     __tablename__ = "source"
+    __table_args__ = (
+        CheckConstraint(
+            "adapter::text <> 'merchant_price' OR NOT active", name="merchant_price_disabled"
+        ),
+    )
 
     slug: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)

@@ -1,0 +1,24 @@
+{% extends "admin/base.html" %}
+{% block title %}Merchant prices{% endblock %}
+{% block content %}
+<h1>Merchant prices</h1>
+<p>Private foundation. Acquisition and public rankings are disabled.</p>
+<h2>Catalogue and evidence coverage</h2>
+<table><tbody>{% for label, count in counts.items() %}<tr><th>{{ label }}</th><td>{{ count }}</td></tr>{% endfor %}</tbody></table>
+<h2>Qualification history (up to 100 records)</h2>
+{% if qualifications %}
+<div class="scroll"><table>
+<thead><tr><th>Source</th><th>Dataset / scope</th><th>Permission version</th><th>Qualified</th><th>Expires</th></tr></thead>
+<tbody>{% for qualification, permission, source in qualifications %}
+<tr><td><a href="/admin/sources/{{ source.id }}">{{ source.name }}</a></td><td>{{ qualification.dataset_key }} / {{ qualification.scope }}</td><td>{{ permission.version }}</td><td>{{ qualification.qualified_at|when }}</td><td>{{ qualification.expires_at|when }}</td></tr>
+{% endfor %}</tbody></table></div>
+{% else %}<p>No qualified merchant datasets.</p>{% endif %}
+<h2>Current eligible observations (up to 100)</h2>
+{% if rows %}
+<div class="scroll"><table>
+<thead><tr><th>Merchant / location</th><th>Product / quantity</th><th>Listing</th><th>Price (NGN)</th><th>Availability</th><th>Observed</th><th>Expires</th><th>Evidence ID</th></tr></thead>
+<tbody>{% for observation, listing, merchant, variant, branch, place in rows %}
+<tr><td>{{ merchant.name }} · {{ branch.name if branch else "Online" }} · {{ place.name }}</td><td>{{ variant.name }} · {{ variant.quantity }} {{ variant.base_unit }}</td><td>{{ listing.external_id }} ({{ listing.id }})</td><td>{{ "%d.%02d"|format(observation.price_kobo // 100, observation.price_kobo % 100) }}</td><td>{{ observation.availability }}</td><td>{{ observation.observed_at|when }}</td><td>{{ observation.expires_at|when }}</td><td>{{ observation.evidence_id }}</td></tr>
+{% endfor %}</tbody></table></div>
+{% else %}<p>No current qualified observations.</p>{% endif %}
+{% endblock %}

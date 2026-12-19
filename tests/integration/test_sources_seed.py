@@ -322,3 +322,21 @@ def test_discovery_failures_degrade_then_fail_the_source_and_recovery_resets_it(
         s.commit()
     _run(factory, source_id)
     assert state() == ("healthy", 0, None)
+
+
+def test_merchant_price_sources_must_be_inactive(session: Session) -> None:
+    from africasignal.sources.seed import SeedSource
+
+    candidate = SeedSource(
+        slug="merchant-test",
+        name="Merchant test",
+        kind="company",
+        adapter="merchant_price",
+        schedule_minutes=60,
+        active=False,
+    )
+    assert seed_sources(session, [candidate], now=NOW).created == 1
+    row = session.scalar(select(Source).where(Source.slug == "merchant-test"))
+    assert row is not None and not row.active
+    with pytest.raises(ValueError, match="inactive"):
+        seed_sources(session, [candidate.model_copy(update={"active": True})], now=NOW)

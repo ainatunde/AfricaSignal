@@ -26,6 +26,9 @@ from tests.integration.test_admin_console import make_operator, signed_in
 def run_python(code: str, **env: str) -> str:
     """Run ``code`` in a fresh interpreter whose environment is only PATH plus ``env``."""
     clean = {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/tmp"), **env}
+    if os.name == "nt":
+        # Windows sockets require the OS system directory even in a clean child environment.
+        clean["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
     out = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True, check=True, env=clean
     )
@@ -70,7 +73,9 @@ def test_every_seeded_source_has_an_adapter_or_a_job_that_reads_it(session: Sess
     assert {"nbs", "nerc", "price_announcement", "rss"} <= set(names)
     assert {"gdelt_poll", "gdelt_fetch_article", "extract_claims", "resolve_places"} <= set(kinds)
     seeded = {s.adapter for s in load_seed()}
-    for adapter in seeded - {"gdelt"}:  # GDELT is read by the gdelt_poll job, not fetch_source
+    assert all(not s.active for s in load_seed() if s.adapter == "merchant_price")
+    # GDELT has its own poll job; merchant sources are reserved for a future phase.
+    for adapter in seeded - {"gdelt", "merchant_price"}:
         assert adapter in names
 
 

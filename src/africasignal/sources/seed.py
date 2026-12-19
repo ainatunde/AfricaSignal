@@ -26,7 +26,7 @@ log = logging.getLogger("africasignal.sources.seed")
 SourceKind = Literal[
     "official_statistics", "regulator", "government", "company", "news_outlet", "aggregator"
 ]
-AdapterName = Literal["nbs", "nerc", "price_announcement", "rss", "gdelt"]
+AdapterName = Literal["nbs", "nerc", "price_announcement", "rss", "gdelt", "merchant_price"]
 
 # Descriptive fields the seed keeps in step with the file.
 _MANAGED_FIELDS = (
@@ -101,6 +101,8 @@ def seed_sources(
     now = now or datetime.now(UTC)
     result = SeedResult()
     for seed in sources:
+        if seed.adapter == "merchant_price" and seed.active:
+            raise ValueError("merchant price sources must be seeded inactive")
         source = session.scalars(select(Source).where(Source.slug == seed.slug)).first()
         if source is None:
             source = Source(
@@ -114,6 +116,11 @@ def seed_sources(
             result.created += 1
         else:
             desired = seed.model_dump(include=set(_MANAGED_FIELDS))
+            if source.adapter != seed.adapter and "merchant_price" in {
+                source.adapter,
+                seed.adapter,
+            }:
+                raise ValueError("merchant source adapter cannot be changed by seed")
             if source.pacing_override:
                 # Runtime pacing changed in the console remains operator-owned across imports.
                 desired.pop("schedule_minutes", None)
